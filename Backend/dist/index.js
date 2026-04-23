@@ -21,7 +21,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 Object.defineProperty(exports, "__esModule", { value: true });
 require("dotenv").config();
 const express_1 = __importDefault(require("express"));
-const genai_1 = require("@google/genai");
+const generative_ai_1 = require("@google/generative-ai");
 const SystemPrompts_1 = require("./conditional-prompts/SystemPrompts");
 const customPrompt_1 = require("./conditional-prompts/customPrompt");
 const nextjsUserPrompt_1 = require("./conditional-prompts/nextjsUserPrompt");
@@ -32,87 +32,123 @@ const app = (0, express_1.default)();
 app.use(express_1.default.json());
 app.use((0, cors_1.default)());
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
-const ai = new genai_1.GoogleGenAI({ apiKey: GEMINI_API_KEY });
-// this ep tells the choice of framework
-app.post("/api/template", (req, res) => __awaiter(void 0, void 0, void 0, function* () {
-    var _a;
-    const { userPrompt } = req.body;
-    const basePromptForReact = (0, reactUserPrompt_1.getBasePromptForReact)(userPrompt);
-    const basePromptForNextjs = (0, nextjsUserPrompt_1.getBasePromptForNextjs)(userPrompt);
-    const response = yield ai.models.generateContent({
-        model: 'gemini-2.0-flash-001',
-        contents: `Determine framework for: ${userPrompt}. Reply only with 'react' or 'nextjs' again telling you no extra words like - "okay, then, etc..." only reply with either its react or next in lowercase`,
+const genAI = new generative_ai_1.GoogleGenerativeAI(GEMINI_API_KEY);
+// Models to try in order of preference
+const MODELS = ["gemini-3-flash-preview", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-lite"];
+// Retry helper: tries each model, retries on 503/429 with backoff
+function callWithRetry(fn_1) {
+    return __awaiter(this, arguments, void 0, function* (fn, maxRetries = 5) {
+        for (const modelName of MODELS) {
+            for (let attempt = 1; attempt <= maxRetries; attempt++) {
+                try {
+                    console.log(`Trying ${modelName} (attempt ${attempt}/${maxRetries})...`);
+                    return yield fn(modelName);
+                }
+                catch (error) {
+                    const msg = error.message || "";
+                    const is503 = msg.includes("503") || msg.includes("Service Unavailable");
+                    const is429 = msg.includes("429") || msg.includes("Too Many Requests");
+                    if (is503 && attempt < maxRetries) {
+                        const delay = attempt * 3000; // 3s, 6s, 9s, 12s...
+                        console.log(`503 - Server busy. Retrying in ${delay / 1000}s...`);
+                        yield new Promise(r => setTimeout(r, delay));
+                        continue;
+                    }
+                    if (is429) {
+                        console.log(`429 - Rate limited on ${modelName}. Trying next model...`);
+                        break; // try next model
+                    }
+                    throw error; // unknown error, don't retry
+                }
+            }
+        }
+        throw new Error("All models failed. Please try again later.");
     });
-    const answer = (_a = response.text) === null || _a === void 0 ? void 0 : _a.trim();
-    console.log(answer);
-    if (answer == 'react' || answer == 'react.js' || answer == 'reactjs' || answer == 'react js') {
-        res.json({
-            framework: 'React',
-            prompts: [basePromptForReact],
-            uiPrompt: UiPrompts_1.uiPrompts.reactUiPrompt
-        });
+}
+app.post("/api/template", (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+    try {
+        const { userPrompt } = req.body;
+        const basePromptForReact = (0, reactUserPrompt_1.getBasePromptForReact)(userPrompt);
+        const basePromptForNextjs = (0, nextjsUserPrompt_1.getBasePromptForNextjs)(userPrompt);
+        const response = yield callWithRetry((modelName) => __awaiter(void 0, void 0, void 0, function* () {
+            const model = genAI.getGenerativeModel({ model: modelName });
+            return model.generateContent(`Determine framework for: ${userPrompt}. Reply only with 'react' or 'nextjs' again telling you no extra words like - "okay, then, etc..." only reply with either its react or next in lowercase`);
+        }));
+        const answer = response.response.text().trim();
+        console.log(answer);
+        if (answer == "react" ||
+            answer == "react.js" ||
+            answer == "reactjs" ||
+            answer == "react js") {
+            res.json({
+                framework: "React",
+                prompts: [basePromptForReact],
+                uiPrompt: UiPrompts_1.uiPrompts.reactUiPrompt,
+            });
+        }
+        else if (answer == "next" ||
+            answer == "nextjs" ||
+            answer == "next.js" ||
+            answer == "next js") {
+            res.json({
+                framework: "Nextjs",
+                prompts: [basePromptForNextjs],
+                uiPrompt: UiPrompts_1.uiPrompts.nextjsUiPrompt,
+            });
+        }
+        else {
+            res.status(400).json({ error: "Invalid framework specified." });
+        }
     }
-    else if (answer == 'next' || answer == 'nextjs' || answer == 'next.js' || answer == 'next js') {
-        res.json({
-            framework: 'Nextjs',
-            prompts: [basePromptForNextjs],
-            uiPrompt: UiPrompts_1.uiPrompts.nextjsUiPrompt
-        });
-    }
-    else {
-        throw new Error("Invalid framework specified. Please use 'react' or 'nextjs'.");
+    catch (error) {
+        console.error("Error in /api/template:", error.message || error);
+        res.status(500).json({ error: error.message || "Internal server error" });
     }
 }));
-// this ep give the final output
 app.post("/api/chat", (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     var _a, e_1, _b, _c;
     try {
         const systemPrompt = (0, SystemPrompts_1.getSystemPrompt)();
         const { message } = req.body;
-        // Extract the relevant parts from the message object
         const userMessage = message[0];
-        const actualPrompt = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.rawMessage) || '';
-        const projectFiles = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.message1) || '';
-        const designGuidelines = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.message2) || '';
-        const breifUserPrompt = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.message3) || '';
-        // Construct the proper prompt
-        const response = yield ai.models.generateContentStream({
-            model: 'gemini-2.0-flash-001',
-            contents: [
-                `${systemPrompt}`,
-                `${projectFiles}`, // Project files context
-                `${designGuidelines}`, // Design guidelines
-                `${customPrompt_1.customPrompt.cs1}`, // Custom prompt prefix
-                `${breifUserPrompt}`, // this is message3
-                `${actualPrompt}`, // The actual user request
-                `${customPrompt_1.customPrompt.cs2}` // Custom prompt suffix
-            ].join('\n'),
-            config: {
-                maxOutputTokens: 20000,
-                temperature: 0.9
-            }
-        });
-        let fullOutput = '';
+        const actualPrompt = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.rawMessage) || "";
+        const projectFiles = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.message1) || "";
+        const designGuidelines = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.message2) || "";
+        const breifUserPrompt = (userMessage === null || userMessage === void 0 ? void 0 : userMessage.message3) || "";
+        const prompt = [
+            `${systemPrompt}`,
+            `${projectFiles}`,
+            `${designGuidelines}`,
+            `${customPrompt_1.customPrompt.cs1}`,
+            `${breifUserPrompt}`,
+            `${actualPrompt}`,
+            `${customPrompt_1.customPrompt.cs2}`,
+        ].join("\n");
+        const result = yield callWithRetry((modelName) => __awaiter(void 0, void 0, void 0, function* () {
+            const model = genAI.getGenerativeModel({ model: modelName });
+            return model.generateContentStream(prompt);
+        }));
+        let fullOutput = "";
         try {
-            for (var _d = true, response_1 = __asyncValues(response), response_1_1; response_1_1 = yield response_1.next(), _a = response_1_1.done, !_a; _d = true) {
-                _c = response_1_1.value;
+            for (var _d = true, _e = __asyncValues(result.stream), _f; _f = yield _e.next(), _a = _f.done, !_a; _d = true) {
+                _c = _f.value;
                 _d = false;
                 const chunk = _c;
-                fullOutput += chunk.text || '';
-                console.log(chunk.text);
+                fullOutput += chunk.text();
+                console.log(chunk.text());
             }
         }
         catch (e_1_1) { e_1 = { error: e_1_1 }; }
         finally {
             try {
-                if (!_d && !_a && (_b = response_1.return)) yield _b.call(response_1);
+                if (!_d && !_a && (_b = _e.return)) yield _b.call(_e);
             }
             finally { if (e_1) throw e_1.error; }
         }
         res.json({ aiOutput: fullOutput });
     }
     catch (error) {
-        res.status(500).json({ error: 'Internal server error' });
+        res.status(500).json({ error: "Internal server error" });
         console.error(error);
         return;
     }

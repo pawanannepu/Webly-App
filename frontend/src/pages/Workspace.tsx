@@ -163,8 +163,10 @@ const Workspace = () => {
       const formattedSteps = `Creating files:\n✓ ${allSteps.split('\n').join('\n✓ ')}`;
       setAiResponse(formattedSteps);
   
-    } catch (error) {
-      console.error(`The error is ${error}`);
+    } catch (error: any) {
+      console.error('The error is:', error);
+      const errorMessage = error.response?.data?.error || error.message || 'An unknown error occurred';
+      setAiResponse(`Failed to generate template.\nError: ${errorMessage}\n\nPlease check your API key and quotas.`);
     } finally {
       setIsLoading(false);
     }

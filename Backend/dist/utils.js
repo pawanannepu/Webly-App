@@ -45,8 +45,6 @@ exports.stripIndents = stripIndents;
 exports.WORK_DIR_NAME = 'project';
 exports.WORK_DIR = `/home/${exports.WORK_DIR_NAME}`;
 exports.MODIFICATIONS_TAG_NAME = 'bolt_file_modifications';
-// ---------------------------------------------------------------------------------------------------------------------------------------------------
-// allowedHTMLElements
 const rehype_raw_1 = __importDefault(require("rehype-raw"));
 const remark_gfm_1 = __importDefault(require("remark-gfm"));
 const rehype_sanitize_1 = __importStar(require("rehype-sanitize"));
