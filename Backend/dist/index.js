@@ -19,7 +19,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-require("dotenv").config();
+require("dotenv").config({ path: "../.env" });
 const express_1 = __importDefault(require("express"));
 const generative_ai_1 = require("@google/generative-ai");
 const SystemPrompts_1 = require("./conditional-prompts/SystemPrompts");
@@ -125,7 +125,13 @@ app.post("/api/chat", (req, res) => __awaiter(void 0, void 0, void 0, function* 
             `${customPrompt_1.customPrompt.cs2}`,
         ].join("\n");
         const result = yield callWithRetry((modelName) => __awaiter(void 0, void 0, void 0, function* () {
-            const model = genAI.getGenerativeModel({ model: modelName });
+            const model = genAI.getGenerativeModel({
+                model: modelName,
+                generationConfig: {
+                    maxOutputTokens: 65536,
+                    temperature: 0.7,
+                },
+            });
             return model.generateContentStream(prompt);
         }));
         let fullOutput = "";

@@ -1,4 +1,4 @@
-require("dotenv").config();
+require("dotenv").config({ path: "../.env" });
 
 import express, { Request, Response } from "express";
 import { GoogleGenerativeAI } from "@google/generative-ai";
@@ -118,7 +118,13 @@ app.post("/api/chat", async (req: Request, res: Response) => {
     ].join("\n");
 
     const result = await callWithRetry(async (modelName) => {
-      const model = genAI.getGenerativeModel({ model: modelName });
+      const model = genAI.getGenerativeModel({
+        model: modelName,
+        generationConfig: {
+          maxOutputTokens: 65536,
+          temperature: 0.7,
+        },
+      });
       return model.generateContentStream(prompt);
     });
 
