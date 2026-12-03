@@ -1,5 +1,7 @@
 # React + TypeScript + Vite
 
+Webly-App is a full-stack web application that enables rapid development with React, TypeScript, and Vite. It provides a minimal setup for building modern web interfaces with hot module replacement and type-safe linting.
+
 This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
 
 Currently, two official plugins are available:
@@ -18,7 +20,7 @@ export default tseslint.config({
     ...tseslint.configs.recommendedTypeChecked,
     // Alternatively, use this for stricter rules
     ...tseslint.configs.strictTypeChecked,
-    // Optionally, add this for stylistic rules
+    # Optionally, add this for stylistic rules
     ...tseslint.configs.stylisticTypeChecked,
   ],
   languageOptions: {
